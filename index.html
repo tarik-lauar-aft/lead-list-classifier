@@ -4782,6 +4782,14 @@ safe-buffer/index.js:
 
     const r = estado.resultado;
     $('#revisao').hidden = !r;
+
+    // os passos são numerados pelo que está na tela: 1, 2, 3… sem buraco quando a revisão está oculta
+    let passo = 0;
+    document.querySelectorAll('.passo').forEach(el => {
+      const sec = el.closest('section');
+      if (!sec || !sec.hidden) el.textContent = 'Step ' + (++passo);
+    });
+
     if (!r) return;
 
     // resumo
