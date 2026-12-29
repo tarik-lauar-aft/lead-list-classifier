@@ -4830,13 +4830,27 @@ safe-buffer/index.js:
     $('#previa').innerHTML = novas.length ? `<table><thead><tr><th>idplay</th><th>eps</th><th>fresh_bau</th><th>ctrl_pos</th><th class="dim">campaign</th></tr></thead><tbody>${novas.slice(0, 100).map(l => `<tr class="${l.origem}"><td>${esc(l.idplay)}</td><td>${esc(l.eps)}</td><td>${esc(l.fresh_bau)}</td><td>${esc(l.ctrl_pos)}</td><td class="dim">${esc(l.campanha)}${l.origem === 'manual' ? ' <span class="tag">manual</span>' : l.origem === 'escolhida' ? ' <span class="tag">conflict resolved</span>' : ''}</td></tr>`).join('')}</tbody></table>${novas.length > 100 ? `<p class="sub">Showing 100 of ${novas.length.toLocaleString('en')} new rows.</p>` : ''}` : '<p class="sub">No new rows ready.</p>';
   }
 
+  // Depois do download a página volta ao estado inicial: nada de e-mails, escolhas ou prévia na tela.
+  function reiniciar() {
+    estado.emails = []; estado.manual = {}; estado.escolhas = {}; estado.colados = 0; estado.resultado = null;
+    const colar = $('#colar');
+    colar.innerHTML = ''; colar.classList.remove('erro'); colar.dataset.msg = '';
+    $('#aviso-arraste').hidden = true;
+    $('#previa').innerHTML = '<p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p>';
+    $('#baixar').disabled = true; $('#baixar').textContent = 'Download CSV';
+    $('#resumo').innerHTML = ''; $('#aviso-base').innerHTML = ''; $('#semregra').innerHTML = ''; $('#conflitos').innerHTML = '';
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function baixar() {
     const csv = P.gerarCsv(linhasExportadas());
-    const nome = 'idplay_to_bpo_mapping.csv';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = nome; document.body.appendChild(a); a.click();
+    a.download = 'idplay_to_bpo_mapping.csv';
+    document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    reiniciar();   // só depois de disparar o download
   }
 
   // ---------- eventos ----------
