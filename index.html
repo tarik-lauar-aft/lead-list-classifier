@@ -773,7 +773,7 @@ safe-buffer/index.js:
   // O botão nunca diz "Download CSV" quando a chave está preenchida e a leitura do repositório está em curso.
   function rotuloBotao(linhas, tr) {
     if (estado.chave && estado.leitura === 'lendo') return 'Reading the repository…';
-    const base = estado.sha ? 'Save to GitHub' : 'Download CSV';
+    const base = (estado.chave || estado.sha) ? 'Save to GitHub' : 'Download CSV';
     if (!linhas) return base;
     return `${base} (${linhas.length.toLocaleString('en')} rows · training ${tr.length.toLocaleString('en')} campaigns)`;
   }
