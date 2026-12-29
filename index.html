@@ -214,6 +214,12 @@
 
   /* ---------- Passo do CSV ---------- */
   .baixar { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; margin-bottom: 1.1rem }
+  .baixar label { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.9375rem; color: var(--muted) }
+  .baixar input[type=text], .baixar input[type=password] {
+    font: inherit; font-size: 0.9375rem; color: var(--ink); width: 15rem;
+    padding: 0.5rem 0.7rem; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: #fff; transition: border-color 0.12s;
+  }
+  .baixar input[type=text]:focus, .baixar input[type=password]:focus { border-color: var(--accent); outline: 3px solid rgba(116, 189, 255, 0.45); outline-offset: 0 }
   .previa { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); background: #fff }
   .previa table { border: 0; border-radius: 0 }
   .previa thead th { position: sticky; top: 0; z-index: 1; box-shadow: inset 0 -1px 0 var(--line) }
@@ -298,8 +304,11 @@
     <div class="passo">Step 3</div>
     <h2>CSV</h2>
     <div class="baixar">
-      <button class="botao" id="baixar" disabled>Download CSV</button>
+      <label>Your name <input id="autor" type="text" autocomplete="name"></label>
+      <label>Team key <input id="chave" type="password" autocomplete="off"></label>
+      <button class="botao" id="baixar" disabled>Save to GitHub</button>
     </div>
+    <p class="sub" id="status-salvar"></p>
     <p class="sub" id="nota-baixar">The button saves two files: <b>idplay_to_bpo_mapping.csv</b> (the mapping) and <b>treino_campanhas.csv</b> (what the model learns from: the training so far plus this run's campaigns, those the model classified on its own and those you picked). Commit both to the repository. The first time, the browser may ask to allow multiple downloads: allow it, or the training file is not saved.</p>
     <div class="previa" id="previa"><p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p></div>
   </section>
@@ -589,7 +598,14 @@ safe-buffer/index.js:
   const P = window.Parser, L = window.EmailLibs;
   const $ = s => document.querySelector(s);
   const C = window.Classificador;
+  const WORKER_URL = 'https://lead-list-classifier.tarik-lauar-aft.workers.dev';
+  // localStorage pode falhar (modo anônimo, bloqueio do navegador): nesse caso a chave vale só até fechar a aba
+  const guardado = {
+    ler(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+    gravar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  };
   const estado = { emails: [], base: null, baseOrdem: [], baseNome: '', manual: {}, escolhas: {}, resultado: null, colados: 0,
+    sha: null, chave: guardado.ler('chave-equipe'), autor: guardado.ler('autor'),
     treino: [], treinoIdx: new Map(), previsoes: new Map(), pedidas: new Set(), modelo: 'carregando', modeloInfo: null };
   window.App = { estado, recalcular: () => recalcular() };
 
@@ -820,7 +836,7 @@ safe-buffer/index.js:
     const esperando = r.pendentes.length > 0;   // não baixa pela metade enquanto o modelo ainda classifica
     const tr = treinoExportado();
     $('#baixar').disabled = !estado.base || !linhas.length || esperando || estado.modelo !== 'pronto' || !tr.length;
-    $('#baixar').textContent = `Download CSV (${linhas.length.toLocaleString('en')} rows · training ${tr.length.toLocaleString('en')} campaigns)`;
+    $('#baixar').textContent = `${estado.sha ? 'Save to GitHub' : 'Download CSV'} (${linhas.length.toLocaleString('en')} rows · training ${tr.length.toLocaleString('en')} campaigns)`;
     const novas = r.prontas;
     $('#previa').innerHTML = novas.length ? `<table><thead><tr><th>idplay</th><th>eps</th><th>fresh_bau</th><th>ctrl_pos</th><th class="dim">campaign</th></tr></thead><tbody>${novas.slice(0, 100).map(l => `<tr class="${l.origem}"><td>${esc(l.idplay)}</td><td>${esc(l.eps)}</td><td>${esc(l.fresh_bau)}</td><td>${esc(l.ctrl_pos)}</td><td class="dim">${esc(l.campanha)}${l.origem === 'manual' ? ' <span class="tag">manual</span>' : l.origem === 'escolhida' ? ' <span class="tag">conflict resolved</span>' : l.origem === 'modelo' ? ` <span class="tag">model ${l.confianca.toFixed(2)}</span>` : l.origem === 'treino' ? ' <span class="tag">training</span>' : ''}</td></tr>`).join('')}</tbody></table>${novas.length > 100 ? `<p class="sub">Showing 100 of ${novas.length.toLocaleString('en')} new rows.</p>` : ''}` : '<p class="sub">No new rows ready.</p>';
   }
@@ -845,12 +861,36 @@ safe-buffer/index.js:
     document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
-  // Um clique, dois arquivos: o mapeamento e o treino atualizado com esta rodada.
-  // Os dois textos são gerados antes de qualquer download, porque reiniciar() apaga as escolhas.
-  function baixar() {
+  // Um clique, um commit: com a chave, manda os dois arquivos para o Worker gravar no GitHub.
+  // Sem a chave (ou sem o Worker), é o download de antes, como plano B.
+  // Os dois textos são gerados antes de qualquer gravação, porque reiniciar() apaga as escolhas.
+  async function baixar() {
     const mapa = P.gerarCsv(linhasExportadas()), treino = P.gerarTreino(treinoExportado());
-    salvar(mapa, 'idplay_to_bpo_mapping.csv');
-    setTimeout(() => { salvar(treino, 'treino_campanhas.csv'); reiniciar(); }, 400);   // intervalo curto: alguns navegadores ignoram dois downloads no mesmo instante
+    if (!estado.sha) {   // sem Worker: plano B, baixa os dois arquivos como hoje
+      salvar(mapa, 'idplay_to_bpo_mapping.csv');
+      setTimeout(() => { salvar(treino, 'treino_campanhas.csv'); reiniciar(); }, 400);   // intervalo curto: alguns navegadores ignoram dois downloads no mesmo instante
+      return;
+    }
+    if (!estado.autor) { $('#status-salvar').textContent = 'Type your name before saving.'; return; }
+    const st = $('#status-salvar'); $('#baixar').disabled = true; st.textContent = 'Saving…';
+    try {
+      const resp = await fetch(WORKER_URL + '/salvar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Chave-Equipe': estado.chave },
+        body: JSON.stringify({ sha: estado.sha, mapa, treino, autor: estado.autor, novos: estado.resultado ? estado.resultado.prontas.length : 0 }),
+      });
+      const r = await resp.json();
+      if (resp.status === 409) {   // alguém salvou antes: recarrega os dados e mantém as escolhas da tela
+        st.textContent = 'Someone saved while you worked. The data was reloaded with your choices kept; check the review and click Save again.';
+        await carregarDados(); return;
+      }
+      if (!resp.ok) throw new Error(r.erro || 'HTTP ' + resp.status);
+      st.textContent = 'Saved to GitHub (commit ' + r.sha.slice(0, 7) + ').';
+      reiniciar(); await carregarDados();   // o próximo lote já usa o treino novo
+    } catch (e) {
+      st.textContent = 'Not saved: ' + e.message + '. Nothing was written; try again.';
+      render();
+    }
   }
 
   // ---------- eventos ----------
@@ -863,6 +903,27 @@ safe-buffer/index.js:
       else $('#aviso-arraste').hidden = false;   // arrastado direto do Outlook: o navegador não recebe o arquivo
     });
   }
+  // Com a chave: lê os dois CSVs e a versão (sha) do repositório pelo Worker.
+  // Sem a chave ou se o Worker falhar: usa os arquivos do Pages, como antes (modo download).
+  async function carregarDados() {
+    if (!estado.chave) { estado.sha = null; await carregarBase(); await carregarTreino(); return; }
+    try {
+      const resp = await fetch(WORKER_URL + '/dados', { headers: { 'X-Chave-Equipe': estado.chave } });
+      const r = await resp.json();
+      if (!resp.ok) throw new Error(r.erro || 'HTTP ' + resp.status);
+      const { base, ordem } = P.lerCsv(r.mapa);
+      estado.base = base; estado.baseOrdem = ordem; estado.baseErro = '';
+      estado.treino = P.lerTreino(r.treino);
+      estado.treinoIdx = new Map(estado.treino.map(t => [C.textoBase(t.campanha), t]));
+      estado.sha = r.sha;
+      estado.previsoes = new Map(); estado.pedidas = new Set();   // treino novo: previsões antigas não valem mais
+      treinarModelo();
+    } catch (e) {
+      $('#status-salvar').textContent = 'Could not read from GitHub (' + e.message + '). Working from the published files; the button downloads them.';
+      estado.sha = null; await carregarBase(); await carregarTreino();
+    }
+  }
+
   // base do mapeamento: vem do arquivo idplay_to_bpo_mapping.csv na raiz do repositório (mesma origem)
   async function carregarBase() {
     try {
@@ -892,8 +953,10 @@ safe-buffer/index.js:
   document.addEventListener('DOMContentLoaded', () => {
     zonaSoltar($('#zona-emails'), adicionarArquivos);
     $('#arq-emails').onchange = e => { adicionarArquivos(e.target.files); e.target.value = ''; };
-    carregarBase();
-    carregarTreino();
+    carregarDados();
+    $('#chave').value = estado.chave; $('#autor').value = estado.autor;
+    $('#chave').onchange = e => { estado.chave = e.target.value.trim(); guardado.gravar('chave-equipe', estado.chave); carregarDados(); };
+    $('#autor').onchange = e => { estado.autor = e.target.value.trim(); guardado.gravar('autor', estado.autor); };
     $('#colar').addEventListener('paste', e => {
       e.preventDefault();
       const html = e.clipboardData.getData('text/html');
