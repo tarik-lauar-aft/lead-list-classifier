@@ -768,6 +768,7 @@ safe-buffer/index.js:
     $('#limpar').hidden = !estado.emails.length;
 
     const r = estado.resultado;
+    if (!r) $('#baixar').textContent = estado.sha ? 'Save to GitHub' : 'Download CSV';
     $('#revisao').hidden = !r;
     $('#aviso-base-falha').hidden = !estado.baseErro;
     const am = $('#aviso-modelo');
@@ -918,6 +919,7 @@ safe-buffer/index.js:
       estado.sha = r.sha;
       estado.previsoes = new Map(); estado.pedidas = new Set();   // treino novo: previsões antigas não valem mais
       treinarModelo();
+      $('#status-salvar').textContent = '';   // leitura deu certo: some o aviso de erro anterior
     } catch (e) {
       $('#status-salvar').textContent = 'Could not read from GitHub (' + e.message + '). Working from the published files; the button downloads them.';
       estado.sha = null; await carregarBase(); await carregarTreino();
