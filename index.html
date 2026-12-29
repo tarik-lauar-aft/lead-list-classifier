@@ -535,7 +535,7 @@ safe-buffer/index.js:
   function csvCampo(v) { v = v == null ? '' : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
 
   function gerarCsv(linhas) {
-    return ['idplay,eps,fresh_bau,ctrl_pos', ...linhas.map(l => [l.idplay, l.eps, l.fresh_bau, l.ctrl_pos].map(csvCampo).join(','))].join('\r\n') + '\r\n';
+    return ['idplay,eps,fresh_bau,ctrl_pos', ...linhas.map(l => [l.idplay, l.eps, l.fresh_bau, l.ctrl_pos].map(csvCampo).join(','))].join(EOL_CSV) + EOL_CSV;
   }
 
   function lerCsv(texto) {
@@ -584,10 +584,17 @@ safe-buffer/index.js:
   }
   function gerarTreino(linhas) {
     // Sem reordenar: o arquivo vai como está no repositório e as campanhas novas entram no fim.
-    return ['campanha,fresh_bau,ctrl_pos', ...linhas.map(l => [l.campanha, l.fresh_bau, l.ctrl_pos].map(csvCampo).join(','))].join('\r\n') + '\r\n';
+    return ['campanha,fresh_bau,ctrl_pos', ...linhas.map(l => [l.campanha, l.fresh_bau, l.ctrl_pos].map(csvCampo).join(','))].join(EOL_TREINO) + EOL_TREINO;
   }
 
-  window.Parser = { classificar, limparEps, extrairTabelas, linhasDasTabelas, consolidar, gerarCsv, lerCsv, lerTreino, gerarTreino, CLASSES, CORTE };
+  // O arquivo sai com o mesmo fim de linha que foi lido (LF no repositório, CRLF em arquivo gerado aqui).
+  let EOL_CSV = '\r\n', EOL_TREINO = '\r\n';
+  function definirFimDeLinha(mapa, treino) {
+    if (typeof mapa === 'string') EOL_CSV = /\r\n/.test(mapa) ? '\r\n' : '\n';
+    if (typeof treino === 'string') EOL_TREINO = /\r\n/.test(treino) ? '\r\n' : '\n';
+  }
+
+  window.Parser = { classificar, limparEps, extrairTabelas, linhasDasTabelas, consolidar, gerarCsv, lerCsv, lerTreino, gerarTreino, definirFimDeLinha, CLASSES, CORTE };
 })();
 
 </script>
@@ -950,6 +957,7 @@ safe-buffer/index.js:
       const resp = await fetch(WORKER_URL + '/dados', { headers: { 'X-Chave-Equipe': estado.chave } });
       const r = await resp.json();
       if (!resp.ok) throw new Error(r.erro || 'HTTP ' + resp.status);
+      P.definirFimDeLinha(r.mapa, r.treino);
       const { base, ordem } = P.lerCsv(r.mapa);
       estado.base = base; estado.baseOrdem = ordem; estado.baseErro = '';
       estado.treino = P.lerTreino(r.treino);
@@ -970,7 +978,9 @@ safe-buffer/index.js:
     try {
       const resp = await fetch('idplay_to_bpo_mapping.csv', { cache: 'no-cache' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      const { base, ordem } = P.lerCsv(await resp.text());
+      const texto = await resp.text();
+      P.definirFimDeLinha(texto, null);
+      const { base, ordem } = P.lerCsv(texto);
       estado.base = base; estado.baseOrdem = ordem; estado.baseNome = 'idplay_to_bpo_mapping.csv'; estado.baseErro = '';
     } catch (e) {
       estado.base = null; estado.baseOrdem = []; estado.baseErro = (e && e.message) || String(e);
@@ -982,7 +992,9 @@ safe-buffer/index.js:
     try {
       const resp = await fetch('treino_campanhas.csv', { cache: 'no-cache' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status + ' on treino_campanhas.csv');
-      estado.treino = P.lerTreino(await resp.text());
+      const texto = await resp.text();
+      P.definirFimDeLinha(null, texto);
+      estado.treino = P.lerTreino(texto);
       if (!estado.treino.length) throw new Error('treino_campanhas.csv is empty');
       estado.treinoIdx = new Map(estado.treino.map(t => [C.textoBase(t.campanha), t]));
       treinarModelo();
