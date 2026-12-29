@@ -605,7 +605,7 @@ safe-buffer/index.js:
     gravar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
   };
   const estado = { emails: [], base: null, baseOrdem: [], baseNome: '', manual: {}, escolhas: {}, resultado: null, colados: 0,
-    sha: null, chave: guardado.ler('chave-equipe'), autor: guardado.ler('autor'),
+    sha: null, chave: guardado.ler('chave-equipe'), autor: guardado.ler('autor'), carregando: null, leitura: 'ocioso', timerChave: null,
     treino: [], treinoIdx: new Map(), previsoes: new Map(), pedidas: new Set(), modelo: 'carregando', modeloInfo: null };
   window.App = { estado, recalcular: () => recalcular() };
 
@@ -729,13 +729,26 @@ safe-buffer/index.js:
   // Escolha manual vale sobre o treino antigo; "Leave out of the CSV" entra como others.
   function treinoExportado() {
     const r = estado.resultado;
-    const porTexto = new Map();
+    // O arquivo atual entra inteiro: nenhuma campanha que já estava no treino é descartada.
+    const linhas = new Map();          // campanha exata -> { campanha, fresh_bau, ctrl_pos }
+    const porTexto = new Map();        // texto normalizado -> campanha exata do arquivo
+    for (const t of estado.treino) {
+      const exata = String(t.campanha == null ? '' : t.campanha).trim();
+      const k = C.textoBase(exata);
+      if (!k || !exata) continue;
+      linhas.set(exata, { campanha: t.campanha, fresh_bau: t.fresh_bau, ctrl_pos: t.ctrl_pos });
+      if (!porTexto.has(k)) porTexto.set(k, exata);
+    }
     const por = (campanha, fresh_bau, ctrl_pos, sobrescreve) => {
       const k = C.textoBase(campanha); if (!k) return;
-      if (!sobrescreve && porTexto.has(k)) return;
-      porTexto.set(k, { campanha, fresh_bau, ctrl_pos });
+      const exata = porTexto.get(k);
+      if (exata !== undefined) {   // campanha já no arquivo: atualiza a linha dela, não cria outra
+        if (sobrescreve) linhas.set(exata, { campanha, fresh_bau, ctrl_pos });
+        return;
+      }
+      porTexto.set(k, campanha);
+      linhas.set(campanha, { campanha, fresh_bau, ctrl_pos });
     };
-    for (const t of estado.treino) por(t.campanha, t.fresh_bau, t.ctrl_pos, true);
     if (r) {
       for (const b of r.campanhasBase) por(b.campanha, b.fresh_bau, b.ctrl_pos, false);
       for (const l of r.prontas) if (l.campanha) por(l.campanha, l.fresh_bau, l.ctrl_pos, l.origem === 'manual' || l.origem === 'escolhida');
@@ -744,7 +757,7 @@ safe-buffer/index.js:
         else por(camp, m[0], m[1], true);
       }
     }
-    return [...porTexto.values()];
+    return [...linhas.values()];
   }
 
   function linhasExportadas() {
@@ -757,6 +770,14 @@ safe-buffer/index.js:
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const opcoesClasse = sel => '<option value="">Choose…</option>' + P.CLASSES.map(([a, b]) => `<option value="${a}|${b}" ${sel === a + '|' + b ? 'selected' : ''}>${a} / ${b}</option>`).join('') + `<option value="excluir" ${sel === 'excluir' ? 'selected' : ''}>Leave out of the CSV</option>`;
 
+  // O botão nunca diz "Download CSV" quando a chave está preenchida e a leitura do repositório está em curso.
+  function rotuloBotao(linhas, tr) {
+    if (estado.chave && estado.leitura === 'lendo') return 'Reading the repository…';
+    const base = estado.sha ? 'Save to GitHub' : 'Download CSV';
+    if (!linhas) return base;
+    return `${base} (${linhas.length.toLocaleString('en')} rows · training ${tr.length.toLocaleString('en')} campaigns)`;
+  }
+
   function render() {
     // lista de e-mails
     $('#lista-emails').innerHTML = estado.emails.map(e => `<li class="${e.status}">
@@ -768,7 +789,7 @@ safe-buffer/index.js:
     $('#limpar').hidden = !estado.emails.length;
 
     const r = estado.resultado;
-    if (!r) $('#baixar').textContent = estado.sha ? 'Save to GitHub' : 'Download CSV';
+    if (!r) $('#baixar').textContent = rotuloBotao(null);
     $('#revisao').hidden = !r;
     $('#aviso-base-falha').hidden = !estado.baseErro;
     const am = $('#aviso-modelo');
@@ -836,8 +857,9 @@ safe-buffer/index.js:
     const linhas = linhasExportadas();
     const esperando = r.pendentes.length > 0;   // não baixa pela metade enquanto o modelo ainda classifica
     const tr = treinoExportado();
-    $('#baixar').disabled = !estado.base || !linhas.length || esperando || estado.modelo !== 'pronto' || !tr.length;
-    $('#baixar').textContent = `${estado.sha ? 'Save to GitHub' : 'Download CSV'} (${linhas.length.toLocaleString('en')} rows · training ${tr.length.toLocaleString('en')} campaigns)`;
+    const lendoRepo = estado.chave && estado.leitura === 'lendo';
+    $('#baixar').disabled = lendoRepo || !estado.base || !linhas.length || esperando || estado.modelo !== 'pronto' || !tr.length;
+    $('#baixar').textContent = rotuloBotao(linhas, tr);
     const novas = r.prontas;
     $('#previa').innerHTML = novas.length ? `<table><thead><tr><th>idplay</th><th>eps</th><th>fresh_bau</th><th>ctrl_pos</th><th class="dim">campaign</th></tr></thead><tbody>${novas.slice(0, 100).map(l => `<tr class="${l.origem}"><td>${esc(l.idplay)}</td><td>${esc(l.eps)}</td><td>${esc(l.fresh_bau)}</td><td>${esc(l.ctrl_pos)}</td><td class="dim">${esc(l.campanha)}${l.origem === 'manual' ? ' <span class="tag">manual</span>' : l.origem === 'escolhida' ? ' <span class="tag">conflict resolved</span>' : l.origem === 'modelo' ? ` <span class="tag">model ${l.confianca.toFixed(2)}</span>` : l.origem === 'treino' ? ' <span class="tag">training</span>' : ''}</td></tr>`).join('')}</tbody></table>${novas.length > 100 ? `<p class="sub">Showing 100 of ${novas.length.toLocaleString('en')} new rows.</p>` : ''}` : '<p class="sub">No new rows ready.</p>';
   }
@@ -867,14 +889,27 @@ safe-buffer/index.js:
   async function baixar() {
     const mapa = P.gerarCsv(linhasExportadas()), treino = P.gerarTreino(treinoExportado());
     const st = $('#status-salvar');
-    if (!estado.sha) {   // sem chave não há como gravar o treino: baixa o mapeamento e avisa
+    $('#baixar').disabled = true;
+    // Chave digitada agora e repositório ainda não lido: espera a leitura terminar antes de decidir o que fazer.
+    if (estado.chave && !estado.sha) {
+      clearTimeout(estado.timerChave);
+      st.textContent = 'Reading the repository…';
+      estado.carregando = estado.carregando || carregarDados();
+      try { await estado.carregando; } catch (e) {}
+      estado.carregando = null;
+    }
+    if (!estado.chave) {   // sem chave não há como gravar o treino: baixa o mapeamento e avisa
       salvar(mapa, 'idplay_to_bpo_mapping.csv');
       st.textContent = 'Mapping downloaded. The training file was not written: without the team key there is nowhere to save it.';
       setTimeout(reiniciar, 600);
       return;
     }
-    if (!estado.autor) { st.textContent = 'Type your name before saving.'; return; }
-    $('#baixar').disabled = true; st.textContent = 'Saving…';
+    if (!estado.sha) {   // chave preenchida, repositório não lido: não baixa, não grava, avisa
+      st.textContent = 'I could not read the repository with this team key, so nothing was saved. Check the team key, or clear it to download the CSV only.';
+      render(); return;
+    }
+    if (!estado.autor) { st.textContent = 'Type your name before saving.'; render(); return; }
+    st.textContent = 'Saving…';
     try {
       const resp = await fetch(WORKER_URL + '/salvar', {
         method: 'POST',
@@ -909,7 +944,8 @@ safe-buffer/index.js:
   // Com a chave: lê os dois CSVs e a versão (sha) do repositório pelo Worker.
   // Sem a chave ou se o Worker falhar: usa os arquivos do Pages, como antes (modo download).
   async function carregarDados() {
-    if (!estado.chave) { estado.sha = null; await carregarBase(); await carregarTreino(); return; }
+    if (!estado.chave) { estado.sha = null; estado.leitura = 'ocioso'; await carregarBase(); await carregarTreino(); render(); return; }
+    estado.leitura = 'lendo'; render();
     try {
       const resp = await fetch(WORKER_URL + '/dados', { headers: { 'X-Chave-Equipe': estado.chave } });
       const r = await resp.json();
@@ -918,13 +954,15 @@ safe-buffer/index.js:
       estado.base = base; estado.baseOrdem = ordem; estado.baseErro = '';
       estado.treino = P.lerTreino(r.treino);
       estado.treinoIdx = new Map(estado.treino.map(t => [C.textoBase(t.campanha), t]));
-      estado.sha = r.sha;
+      estado.sha = r.sha; estado.leitura = 'ok';
       estado.previsoes = new Map(); estado.pedidas = new Set();   // treino novo: previsões antigas não valem mais
       treinarModelo();
     } catch (e) {
+      estado.leitura = 'falhou';
       $('#status-salvar').textContent = 'Could not read from GitHub (' + e.message + '). Working from the published files; the button downloads them.';
       estado.sha = null; await carregarBase(); await carregarTreino();
     }
+    render();
   }
 
   // base do mapeamento: vem do arquivo idplay_to_bpo_mapping.csv na raiz do repositório (mesma origem)
@@ -958,8 +996,15 @@ safe-buffer/index.js:
     $('#arq-emails').onchange = e => { adicionarArquivos(e.target.files); e.target.value = ''; };
     carregarDados();
     $('#chave').value = estado.chave; $('#autor').value = estado.autor;
-    $('#chave').onchange = e => { estado.chave = e.target.value.trim(); guardado.gravar('chave-equipe', estado.chave); $('#status-salvar').textContent = ''; carregarDados(); };
-    $('#autor').onchange = e => { estado.autor = e.target.value.trim(); guardado.gravar('autor', estado.autor); };
+    // input (não só change): o estado acompanha a digitação; a leitura do repositório sai com um respiro de 400 ms
+    $('#chave').oninput = e => {
+      estado.chave = e.target.value.trim(); guardado.gravar('chave-equipe', estado.chave);
+      $('#status-salvar').textContent = '';
+      clearTimeout(estado.timerChave);
+      estado.timerChave = setTimeout(() => { estado.carregando = carregarDados(); }, 400);
+      render();
+    };
+    $('#autor').oninput = e => { estado.autor = e.target.value.trim(); guardado.gravar('autor', estado.autor); };
     $('#colar').addEventListener('paste', e => {
       e.preventDefault();
       const html = e.clipboardData.getData('text/html');
