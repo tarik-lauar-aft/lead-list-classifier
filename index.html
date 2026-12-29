@@ -99,8 +99,9 @@
   main { max-width: 64rem; margin: 0 auto; padding: 2.5rem 1.25rem 3.5rem }
   h1 { font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.25rem); line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; margin: 0 0 0.5rem }
   h2 { font-size: 1.125rem; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 0.9rem }
-  .lead { color: var(--muted); max-width: var(--measure); margin: 0 0 2rem; font-size: 1.0625rem; line-height: 1.6 }
-  .lead code { font-family: var(--num-font); font-size: 0.9em; background: var(--band); border-radius: var(--r-sm); padding: 0.1em 0.35em }
+  .lead { color: var(--muted); max-width: var(--measure); margin: 0 0 2rem; font-size: 1.0625rem; line-height: 1.6; text-align: left }
+  /* fichas de código sem mexer na altura da linha: sem padding vertical, o fundo acompanha a caixa do texto */
+  .lead code { font-family: var(--num-font); font-size: 0.9em; line-height: 1; padding: 0 0.32em; background: var(--band); border-radius: var(--r-sm); box-decoration-break: clone; -webkit-box-decoration-break: clone }
   .sub { color: var(--muted); font-size: 0.8125rem; margin-top: 0.35rem }
 
   section { background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg); padding: 1.5rem 1.6rem; margin-bottom: 1.25rem }
