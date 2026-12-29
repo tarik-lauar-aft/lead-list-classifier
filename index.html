@@ -309,7 +309,7 @@
       <button class="botao" id="baixar" disabled>Save to GitHub</button>
     </div>
     <p class="sub" id="status-salvar"></p>
-    <p class="sub" id="nota-baixar">The button saves two files: <b>idplay_to_bpo_mapping.csv</b> (the mapping) and <b>treino_campanhas.csv</b> (what the model learns from: the training so far plus this run's campaigns, those the model classified on its own and those you picked). Commit both to the repository. The first time, the browser may ask to allow multiple downloads: allow it, or the training file is not saved.</p>
+    <p class="sub" id="nota-baixar">The button downloads <b>idplay_to_bpo_mapping.csv</b> (the mapping). With the team key filled in, it also writes the mapping and <b>treino_campanhas.csv</b> (what the model learns from: the training so far plus this run's campaigns, those the model classified on its own and those you picked) to the repository, in a single commit. Without the key, the training file is not saved anywhere.</p>
     <div class="previa" id="previa"><p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p></div>
   </section>
 </main>
@@ -862,18 +862,19 @@ safe-buffer/index.js:
     document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
-  // Um clique, um commit: com a chave, manda os dois arquivos para o Worker gravar no GitHub.
-  // Sem a chave (ou sem o Worker), é o download de antes, como plano B.
-  // Os dois textos são gerados antes de qualquer gravação, porque reiniciar() apaga as escolhas.
+  // Um clique: baixa o mapeamento (um arquivo só) e, com a chave, grava os dois CSVs no GitHub pelo Worker.
+  // Os dois textos são gerados antes de qualquer download ou gravação, porque reiniciar() apaga as escolhas.
   async function baixar() {
     const mapa = P.gerarCsv(linhasExportadas()), treino = P.gerarTreino(treinoExportado());
-    if (!estado.sha) {   // sem Worker: plano B, baixa os dois arquivos como hoje
+    const st = $('#status-salvar');
+    if (!estado.sha) {   // sem chave não há como gravar o treino: baixa o mapeamento e avisa
       salvar(mapa, 'idplay_to_bpo_mapping.csv');
-      setTimeout(() => { salvar(treino, 'treino_campanhas.csv'); reiniciar(); }, 400);   // intervalo curto: alguns navegadores ignoram dois downloads no mesmo instante
+      st.textContent = 'Mapping downloaded. The training file was not written: without the team key there is nowhere to save it.';
+      setTimeout(reiniciar, 600);
       return;
     }
-    if (!estado.autor) { $('#status-salvar').textContent = 'Type your name before saving.'; return; }
-    const st = $('#status-salvar'); $('#baixar').disabled = true; st.textContent = 'Saving…';
+    if (!estado.autor) { st.textContent = 'Type your name before saving.'; return; }
+    $('#baixar').disabled = true; st.textContent = 'Saving…';
     try {
       const resp = await fetch(WORKER_URL + '/salvar', {
         method: 'POST',
@@ -886,7 +887,8 @@ safe-buffer/index.js:
         await carregarDados(); return;
       }
       if (!resp.ok) throw new Error(r.erro || 'HTTP ' + resp.status);
-      st.textContent = 'Saved to GitHub (commit ' + r.sha.slice(0, 7) + ').';
+      salvar(mapa, 'idplay_to_bpo_mapping.csv');   // um download só, já com o repositório gravado
+      st.textContent = 'Saved to GitHub (commit ' + r.sha.slice(0, 7) + '). Mapping downloaded.';
       reiniciar(); await carregarDados();   // o próximo lote já usa o treino novo
     } catch (e) {
       st.textContent = 'Not saved: ' + e.message + '. Nothing was written; try again.';
