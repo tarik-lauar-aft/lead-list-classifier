@@ -583,8 +583,8 @@ safe-buffer/index.js:
       .filter(r => r.campanha && r.fresh_bau);
   }
   function gerarTreino(linhas) {
-    const ord = linhas.slice().sort((a, b) => a.campanha.localeCompare(b.campanha));
-    return ['campanha,fresh_bau,ctrl_pos', ...ord.map(l => [l.campanha, l.fresh_bau, l.ctrl_pos].map(csvCampo).join(','))].join('\r\n') + '\r\n';
+    // Sem reordenar: o arquivo vai como está no repositório e as campanhas novas entram no fim.
+    return ['campanha,fresh_bau,ctrl_pos', ...linhas.map(l => [l.campanha, l.fresh_bau, l.ctrl_pos].map(csvCampo).join(','))].join('\r\n') + '\r\n';
   }
 
   window.Parser = { classificar, limparEps, extrairTabelas, linhasDasTabelas, consolidar, gerarCsv, lerCsv, lerTreino, gerarTreino, CLASSES, CORTE };
@@ -959,7 +959,7 @@ safe-buffer/index.js:
       treinarModelo();
     } catch (e) {
       estado.leitura = 'falhou';
-      $('#status-salvar').textContent = 'Could not read from GitHub (' + e.message + '). Working from the published files; the button downloads them.';
+      $('#status-salvar').textContent = 'Could not read from GitHub (' + e.message + '). Nothing will be saved until the team key works; clear the key to download the CSV only.';
       estado.sha = null; await carregarBase(); await carregarTreino();
     }
     render();
