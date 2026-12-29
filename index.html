@@ -919,7 +919,6 @@ safe-buffer/index.js:
       estado.sha = r.sha;
       estado.previsoes = new Map(); estado.pedidas = new Set();   // treino novo: previsões antigas não valem mais
       treinarModelo();
-      $('#status-salvar').textContent = '';   // leitura deu certo: some o aviso de erro anterior
     } catch (e) {
       $('#status-salvar').textContent = 'Could not read from GitHub (' + e.message + '). Working from the published files; the button downloads them.';
       estado.sha = null; await carregarBase(); await carregarTreino();
@@ -957,7 +956,7 @@ safe-buffer/index.js:
     $('#arq-emails').onchange = e => { adicionarArquivos(e.target.files); e.target.value = ''; };
     carregarDados();
     $('#chave').value = estado.chave; $('#autor').value = estado.autor;
-    $('#chave').onchange = e => { estado.chave = e.target.value.trim(); guardado.gravar('chave-equipe', estado.chave); carregarDados(); };
+    $('#chave').onchange = e => { estado.chave = e.target.value.trim(); guardado.gravar('chave-equipe', estado.chave); $('#status-salvar').textContent = ''; carregarDados(); };
     $('#autor').onchange = e => { estado.autor = e.target.value.trim(); guardado.gravar('autor', estado.autor); };
     $('#colar').addEventListener('paste', e => {
       e.preventDefault();
