@@ -608,13 +608,13 @@ safe-buffer/index.js:
   const $ = s => document.querySelector(s);
   const C = window.Classificador;
   const WORKER_URL = 'https://lead-list-classifier.tarik-lauar-aft.workers.dev';
-  // localStorage pode falhar (modo anônimo, bloqueio do navegador): nesse caso a chave vale só até fechar a aba
-  const guardado = {
-    ler(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
-    gravar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
-  };
+  // Nome e chave vivem só nesta aba: nada é guardado no navegador, e um refresh limpa os dois campos.
+  const CHAVES_ANTIGAS = ['chave-equipe', 'autor'];
+  function esquecerNoNavegador() {
+    for (const k of CHAVES_ANTIGAS) { try { localStorage.removeItem(k); } catch (e) {} }
+  }
   const estado = { emails: [], base: null, baseOrdem: [], baseNome: '', manual: {}, escolhas: {}, resultado: null, colados: 0,
-    sha: null, chave: guardado.ler('chave-equipe'), autor: guardado.ler('autor'), carregando: null, leitura: 'ocioso', timerChave: null, erroChave: '',
+    sha: null, chave: '', autor: '', carregando: null, leitura: 'ocioso', timerChave: null, erroChave: '',
     treino: [], treinoIdx: new Map(), previsoes: new Map(), pedidas: new Set(), modelo: 'carregando', modeloInfo: null };
   window.App = { estado, recalcular: () => recalcular() };
 
@@ -1014,16 +1014,18 @@ safe-buffer/index.js:
     zonaSoltar($('#zona-emails'), adicionarArquivos);
     $('#arq-emails').onchange = e => { adicionarArquivos(e.target.files); e.target.value = ''; };
     carregarDados();
-    $('#chave').value = estado.chave; $('#autor').value = estado.autor;
+    // refresh começa limpo: os dois campos em branco, e o que versões antigas guardaram sai do navegador
+    esquecerNoNavegador();
+    $('#chave').value = ''; $('#autor').value = '';
     // input (não só change): o estado acompanha a digitação; a leitura do repositório sai com um respiro de 400 ms
     $('#chave').oninput = e => {
-      estado.chave = e.target.value.trim(); guardado.gravar('chave-equipe', estado.chave);
+      estado.chave = e.target.value.trim();
       estado.erroChave = ''; $('#status-salvar').textContent = ''; $('#status-salvar').classList.remove('erro');
       clearTimeout(estado.timerChave);
       estado.timerChave = setTimeout(() => { estado.carregando = carregarDados(); }, 400);
       render();
     };
-    $('#autor').oninput = e => { estado.autor = e.target.value.trim(); guardado.gravar('autor', estado.autor); };
+    $('#autor').oninput = e => { estado.autor = e.target.value.trim(); };
     $('#colar').addEventListener('paste', e => {
       e.preventDefault();
       const html = e.clipboardData.getData('text/html');
