@@ -215,6 +215,7 @@
 
   /* ---------- Passo do CSV ---------- */
   .baixar { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; margin-bottom: 1.1rem }
+  .baixar[hidden] { display: none }
   .baixar label { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.9375rem; color: var(--muted) }
   .baixar input[type=text], .baixar input[type=password] {
     font: inherit; font-size: 0.9375rem; color: var(--ink); width: 15rem;
@@ -306,7 +307,7 @@
     <h2>CSV</h2>
     <h2 style="margin-top:1.5rem">New items</h2>
     <div class="previa" id="previa"><p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p></div>
-    <div class="baixar" style="margin-top:1.5rem">
+    <div class="baixar" id="campos-salvar" style="margin-top:1.5rem">
       <label>Your name <input id="autor" type="text" autocomplete="name"></label>
       <label>Team key <input id="chave" type="password" autocomplete="off"></label>
       <button class="botao" id="baixar" disabled>Download</button>
@@ -614,7 +615,7 @@ safe-buffer/index.js:
     for (const k of CHAVES_ANTIGAS) { try { localStorage.removeItem(k); } catch (e) {} }
   }
   const estado = { emails: [], base: null, baseOrdem: [], baseNome: '', manual: {}, escolhas: {}, resultado: null, colados: 0,
-    sha: null, chave: '', autor: '', carregando: null, leitura: 'ocioso', timerChave: null, erroChave: '',
+    sha: null, chave: '', autor: '', carregando: null, leitura: 'ocioso', timerChave: null, erroChave: '', posDownload: false,
     treino: [], treinoIdx: new Map(), previsoes: new Map(), pedidas: new Set(), modelo: 'carregando', modeloInfo: null };
   window.App = { estado, recalcular: () => recalcular() };
 
@@ -661,6 +662,7 @@ safe-buffer/index.js:
   }
 
   async function adicionarArquivos(files) {
+    estado.posDownload = false;   // lote novo: nome, chave e botão voltam à tela
     for (const f of [...files]) {
       const item = { id: Math.random().toString(36).slice(2), nome: f.name, status: 'lendo' };
       estado.emails.push(item); render();
@@ -795,6 +797,8 @@ safe-buffer/index.js:
     const r = estado.resultado;
     if (!r) $('#baixar').textContent = rotuloBotao(null);
     $('#revisao').hidden = !r;
+    // depois do download os campos já cumpriram a função: saem da tela e voltam quando chega um lote novo
+    $('#campos-salvar').hidden = !!estado.posDownload;
     $('#aviso-base-falha').hidden = !estado.baseErro;
     const am = $('#aviso-modelo');
     am.hidden = estado.modelo === 'pronto';
@@ -871,7 +875,8 @@ safe-buffer/index.js:
     const st = $('#status-salvar'), dica = 'Fill in the team key to release the download.';
     const erro = estado.chave && estado.leitura === 'falhou' ? estado.erroChave : '';
     st.classList.toggle('erro', !!erro);
-    if (!estado.chave) st.textContent = dica;
+    if (estado.posDownload) { /* a confirmação do download fica na tela */ }
+    else if (!estado.chave) st.textContent = dica;
     else if (erro) st.textContent = erro;
     else if (estado.leitura === 'lendo' && (!st.textContent || st.textContent === dica || st.textContent === estado.erroChave)) st.textContent = 'Reading the repository…';
     else if (estado.leitura === 'ok' && st.textContent === 'Reading the repository…') st.textContent = '';   // leitura terminou: some o aviso
@@ -885,7 +890,7 @@ safe-buffer/index.js:
     const colar = $('#colar');
     colar.innerHTML = ''; colar.classList.remove('erro'); colar.dataset.msg = '';
     $('#aviso-arraste').hidden = true;
-    $('#previa').innerHTML = '<p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p>';
+    if (!estado.posDownload) $('#previa').innerHTML = '<p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p>';
     $('#baixar').disabled = true; $('#baixar').textContent = 'Download';
     $('#resumo').innerHTML = ''; $('#aviso-base').innerHTML = ''; $('#semregra').innerHTML = ''; $('#conflitos').innerHTML = '';
     render();
@@ -936,6 +941,9 @@ safe-buffer/index.js:
       if (!resp.ok) throw new Error(r.erro || 'HTTP ' + resp.status);
       salvar(mapa, 'idplay_to_bpo_mapping.csv');   // um download só, já com o repositório gravado
       st.textContent = 'Saved to GitHub (commit ' + r.sha.slice(0, 7) + '). Mapping downloaded.';
+      // os campos já cumpriram a função: saem da tela e voltam vazios no próximo lote
+      estado.posDownload = true; estado.chave = ''; estado.autor = '';
+      $('#chave').value = ''; $('#autor').value = '';
       reiniciar(); await carregarDados();   // o próximo lote já usa o treino novo
     } catch (e) {
       st.textContent = 'Not saved: ' + e.message + '. Nothing was written; try again.';
@@ -1030,7 +1038,7 @@ safe-buffer/index.js:
       e.preventDefault();
       const html = e.clipboardData.getData('text/html');
       if (!html) { $('#colar').dataset.msg = 'The clipboard has no HTML. Copy the body of the email open in Outlook (Ctrl+A, Ctrl+C).'; $('#colar').classList.add('erro'); return; }
-      estado.colados++;
+      estado.colados++; estado.posDownload = false;
       estado.emails.push({ id: Math.random().toString(36).slice(2), nome: `Colado ${estado.colados}`, assunto: `Conteúdo colado ${estado.colados}`, recebido: null, html, status: 'ok' });
       $('#colar').classList.remove('erro'); $('#colar').dataset.msg = '';
       recalcular();
