@@ -9,7 +9,11 @@ const MODEL_URLS = [
   "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-es-it-pt.tzf.gz",
   "https://dkaraush.github.io/tinyasr/models/en-es-it-pt.tzf.gz",
 ];
-const VAD_URL = "silero_vad.onnx.gz", PARA_URL = "tinypar.tpar.gz";
+// O motor (wasm) e os auxiliares vêm do site oficial do tinyasr (mesmas builds, CORS liberado); assim o repositório
+// publicado fica só com o app. Tudo é cacheado pelo service worker no primeiro uso.
+const WASM_BASE = "https://dkaraush.github.io/tinyasr/web/";
+const VAD_URL = "https://dkaraush.github.io/tinyasr/models/silero_vad.onnx.gz";
+const PARA_URL = "https://dkaraush.github.io/tinyasr/models/tinypar.tpar.gz";
 
 const threads = self.crossOriginIsolated && typeof SharedArrayBuffer === "function" ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
 const get = f => fetch(f).then(r => { if (!r.ok) throw new Error(f + ": " + r.status); return r.arrayBuffer(); });
@@ -21,7 +25,7 @@ async function gunzip(buf) {
   return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 // a build com relaxed SIMD onde o navegador tem (mesmo resultado, mais rápida), senão a comum
-const pickWasm = name => get(name + "-relaxed.wasm").catch(() => null).then(b => b && WebAssembly.validate(b) ? b : get(name + ".wasm"));
+const pickWasm = name => get(WASM_BASE + name + "-relaxed.wasm").catch(() => null).then(b => b && WebAssembly.validate(b) ? b : get(WASM_BASE + name + ".wasm"));
 
 let worker, ready = false, modelLoaded = false, modelLoading = null;
 let recording = null, recAudio = [], fileMode = false;
