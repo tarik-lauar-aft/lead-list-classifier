@@ -205,6 +205,7 @@
 
   span.ok { color: var(--sig-ink); font-weight: 700 }
   span.erro { color: var(--nsig-ink) }
+  #status-salvar.erro { color: var(--nsig-ink); font-weight: 600 }
   .alerta-t { color: var(--accent-ink); font-weight: 600 }
 
   .nota {
@@ -306,10 +307,10 @@
     <div class="baixar">
       <label>Your name <input id="autor" type="text" autocomplete="name"></label>
       <label>Team key <input id="chave" type="password" autocomplete="off"></label>
-      <button class="botao" id="baixar" disabled>Save to GitHub</button>
+      <button class="botao" id="baixar" disabled>Download</button>
     </div>
     <p class="sub" id="status-salvar"></p>
-    <p class="sub" id="nota-baixar">The button downloads <b>idplay_to_bpo_mapping.csv</b> (the mapping). With the team key filled in, it also writes the mapping and <b>treino_campanhas.csv</b> (what the model learns from: the training so far plus this run's campaigns, those the model classified on its own and those you picked) to the repository, in a single commit. Without the key, the training file is not saved anywhere.</p>
+    <p class="sub" id="nota-baixar">The team key is required: until it is filled in, the button stays locked. The click writes <b>idplay_to_bpo_mapping.csv</b> (the mapping) and <b>treino_campanhas.csv</b> (what the model learns from: the training so far plus this run's campaigns, those the model classified on its own and those you picked) to the repository in a single commit, and downloads the mapping CSV.</p>
     <div class="previa" id="previa"><p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p></div>
   </section>
 </main>
@@ -612,7 +613,7 @@ safe-buffer/index.js:
     gravar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
   };
   const estado = { emails: [], base: null, baseOrdem: [], baseNome: '', manual: {}, escolhas: {}, resultado: null, colados: 0,
-    sha: null, chave: guardado.ler('chave-equipe'), autor: guardado.ler('autor'), carregando: null, leitura: 'ocioso', timerChave: null,
+    sha: null, chave: guardado.ler('chave-equipe'), autor: guardado.ler('autor'), carregando: null, leitura: 'ocioso', timerChave: null, erroChave: '',
     treino: [], treinoIdx: new Map(), previsoes: new Map(), pedidas: new Set(), modelo: 'carregando', modeloInfo: null };
   window.App = { estado, recalcular: () => recalcular() };
 
@@ -777,13 +778,8 @@ safe-buffer/index.js:
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const opcoesClasse = sel => '<option value="">Choose…</option>' + P.CLASSES.map(([a, b]) => `<option value="${a}|${b}" ${sel === a + '|' + b ? 'selected' : ''}>${a} / ${b}</option>`).join('') + `<option value="excluir" ${sel === 'excluir' ? 'selected' : ''}>Leave out of the CSV</option>`;
 
-  // O botão nunca diz "Download CSV" quando a chave está preenchida e a leitura do repositório está em curso.
-  function rotuloBotao(linhas, tr) {
-    if (estado.chave && estado.leitura === 'lendo') return 'Reading the repository…';
-    const base = (estado.chave || estado.sha) ? 'Save to GitHub' : 'Download CSV';
-    if (!linhas) return base;
-    return `${base} (${linhas.length.toLocaleString('en')} rows · training ${tr.length.toLocaleString('en')} campaigns)`;
-  }
+  // O botão é sempre "Download"; o que ele está fazendo (lendo o repositório, salvando) aparece no texto abaixo dele.
+  function rotuloBotao() { return 'Download'; }
 
   function render() {
     // lista de e-mails
@@ -865,8 +861,19 @@ safe-buffer/index.js:
     const esperando = r.pendentes.length > 0;   // não baixa pela metade enquanto o modelo ainda classifica
     const tr = treinoExportado();
     const lendoRepo = estado.chave && estado.leitura === 'lendo';
-    $('#baixar').disabled = lendoRepo || !estado.base || !linhas.length || esperando || estado.modelo !== 'pronto' || !tr.length;
+    // sem a chave da equipe, ou com a chave recusada, o download não é liberado
+    const chaveRuim = !estado.chave || estado.leitura === 'falhou';
+    $('#baixar').disabled = chaveRuim || lendoRepo || !estado.base || !linhas.length || esperando || estado.modelo !== 'pronto' || !tr.length;
     $('#baixar').textContent = rotuloBotao(linhas, tr);
+    // dica da chave e erro de chave recusada: com o campo vazio ou com a chave errada o botão fica travado,
+    // e é aqui que se descobre o porquê
+    const st = $('#status-salvar'), dica = 'Fill in the team key to release the download.';
+    const erro = estado.chave && estado.leitura === 'falhou' ? estado.erroChave : '';
+    st.classList.toggle('erro', !!erro);
+    if (!estado.chave) st.textContent = dica;
+    else if (erro) st.textContent = erro;
+    else if (estado.leitura === 'lendo' && (!st.textContent || st.textContent === dica || st.textContent === estado.erroChave)) st.textContent = 'Reading the repository…';
+    else if (estado.leitura === 'ok' && st.textContent === 'Reading the repository…') st.textContent = '';   // leitura terminou: some o aviso
     const novas = r.prontas;
     $('#previa').innerHTML = novas.length ? `<table><thead><tr><th>idplay</th><th>eps</th><th>fresh_bau</th><th>ctrl_pos</th><th class="dim">campaign</th></tr></thead><tbody>${novas.slice(0, 100).map(l => `<tr class="${l.origem}"><td>${esc(l.idplay)}</td><td>${esc(l.eps)}</td><td>${esc(l.fresh_bau)}</td><td>${esc(l.ctrl_pos)}</td><td class="dim">${esc(l.campanha)}${l.origem === 'manual' ? ' <span class="tag">manual</span>' : l.origem === 'escolhida' ? ' <span class="tag">conflict resolved</span>' : l.origem === 'modelo' ? ` <span class="tag">model ${l.confianca.toFixed(2)}</span>` : l.origem === 'treino' ? ' <span class="tag">training</span>' : ''}</td></tr>`).join('')}</tbody></table>${novas.length > 100 ? `<p class="sub">Showing 100 of ${novas.length.toLocaleString('en')} new rows.</p>` : ''}` : '<p class="sub">No new rows ready.</p>';
   }
@@ -878,7 +885,7 @@ safe-buffer/index.js:
     colar.innerHTML = ''; colar.classList.remove('erro'); colar.dataset.msg = '';
     $('#aviso-arraste').hidden = true;
     $('#previa').innerHTML = '<p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p>';
-    $('#baixar').disabled = true; $('#baixar').textContent = 'Download CSV';
+    $('#baixar').disabled = true; $('#baixar').textContent = 'Download';
     $('#resumo').innerHTML = ''; $('#aviso-base').innerHTML = ''; $('#semregra').innerHTML = ''; $('#conflitos').innerHTML = '';
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -905,14 +912,11 @@ safe-buffer/index.js:
       try { await estado.carregando; } catch (e) {}
       estado.carregando = null;
     }
-    if (!estado.chave) {   // sem chave não há como gravar o treino: baixa o mapeamento e avisa
-      salvar(mapa, 'idplay_to_bpo_mapping.csv');
-      st.textContent = 'Mapping downloaded. The training file was not written: without the team key there is nowhere to save it.';
-      setTimeout(reiniciar, 600);
-      return;
+    if (!estado.chave) {   // o botão não é liberado sem a chave; guarda para o caso de o campo ser limpo no meio do clique
+      st.textContent = 'Fill in the team key to release the download.';
+      render(); return;
     }
-    if (!estado.sha) {   // chave preenchida, repositório não lido: não baixa, não grava, avisa
-      st.textContent = 'I could not read the repository with this team key, so nothing was saved. Check the team key, or clear it to download the CSV only.';
+    if (!estado.sha) {   // chave preenchida mas não validada: não baixa, não grava, mostra o erro da chave
       render(); return;
     }
     if (!estado.autor) { st.textContent = 'Type your name before saving.'; render(); return; }
@@ -956,18 +960,20 @@ safe-buffer/index.js:
     try {
       const resp = await fetch(WORKER_URL + '/dados', { headers: { 'X-Chave-Equipe': estado.chave } });
       const r = await resp.json();
-      if (!resp.ok) throw new Error(r.erro || 'HTTP ' + resp.status);
+      if (!resp.ok) { const err = new Error(r.erro || 'HTTP ' + resp.status); err.chaveInvalida = resp.status === 401; throw err; }
       P.definirFimDeLinha(r.mapa, r.treino);
       const { base, ordem } = P.lerCsv(r.mapa);
       estado.base = base; estado.baseOrdem = ordem; estado.baseErro = '';
       estado.treino = P.lerTreino(r.treino);
       estado.treinoIdx = new Map(estado.treino.map(t => [C.textoBase(t.campanha), t]));
-      estado.sha = r.sha; estado.leitura = 'ok';
+      estado.sha = r.sha; estado.leitura = 'ok'; estado.erroChave = '';
       estado.previsoes = new Map(); estado.pedidas = new Set();   // treino novo: previsões antigas não valem mais
       treinarModelo();
     } catch (e) {
       estado.leitura = 'falhou';
-      $('#status-salvar').textContent = 'Could not read from GitHub (' + e.message + '). Nothing will be saved until the team key works; clear the key to download the CSV only.';
+      estado.erroChave = e && e.chaveInvalida
+        ? 'Wrong team key: the repository refused it. Check the key and type it again; the download stays locked until it works.'
+        : 'Could not check the team key (' + ((e && e.message) || e) + '). The download stays locked until the key works.';
       estado.sha = null; await carregarBase(); await carregarTreino();
     }
     render();
@@ -1011,7 +1017,7 @@ safe-buffer/index.js:
     // input (não só change): o estado acompanha a digitação; a leitura do repositório sai com um respiro de 400 ms
     $('#chave').oninput = e => {
       estado.chave = e.target.value.trim(); guardado.gravar('chave-equipe', estado.chave);
-      $('#status-salvar').textContent = '';
+      estado.erroChave = ''; $('#status-salvar').textContent = ''; $('#status-salvar').classList.remove('erro');
       clearTimeout(estado.timerChave);
       estado.timerChave = setTimeout(() => { estado.carregando = carregarDados(); }, 400);
       render();
