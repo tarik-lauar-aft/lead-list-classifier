@@ -304,14 +304,15 @@
   <section id="bloco-baixar">
     <div class="passo">Step 3</div>
     <h2>CSV</h2>
-    <div class="baixar">
+    <h2 style="margin-top:1.5rem">New items</h2>
+    <div class="previa" id="previa"><p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p></div>
+    <div class="baixar" style="margin-top:1.5rem">
       <label>Your name <input id="autor" type="text" autocomplete="name"></label>
       <label>Team key <input id="chave" type="password" autocomplete="off"></label>
       <button class="botao" id="baixar" disabled>Download</button>
     </div>
     <p class="sub" id="status-salvar"></p>
     <p class="sub" id="nota-baixar">The team key is required: until it is filled in, the button stays locked. The click writes <b>idplay_to_bpo_mapping.csv</b> (the mapping) and <b>treino_campanhas.csv</b> (what the model learns from: the training so far plus this run's campaigns, those the model classified on its own and those you picked) to the repository in a single commit, and downloads the mapping CSV.</p>
-    <div class="previa" id="previa"><p class="sub" style="padding:0.75rem">Drop emails in step 1 to see the rows.</p></div>
   </section>
 </main>
 
